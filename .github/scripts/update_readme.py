@@ -51,16 +51,17 @@ def get_own_repos():
 
 
 def build_recent_projects(repos) -> str:
-    lines = []
+    rows = [
+        "| Repository | Language | Description |",
+        "| :--- | :--- | :--- |",
+    ]
     for r in repos[:MAX_PROJECTS]:
         name = r["name"]
         url = r["html_url"]
-        desc = (r.get("description") or "").strip()
-        if desc:
-            lines.append(f"- **[{name}]({url})** - {desc}")
-        else:
-            lines.append(f"- **[{name}]({url})**")
-    return "\n".join(lines)
+        lang = f"`{r['language']}`" if r.get("language") else "-"
+        desc = (r.get("description") or "-").strip().replace("|", "\\|")
+        rows.append(f"| [{name}]({url}) | {lang} | {desc} |")
+    return "\n".join(rows)
 
 
 def build_top_languages(repos) -> str:
@@ -70,8 +71,8 @@ def build_top_languages(repos) -> str:
         for lang, size in langs.items():
             totals[lang] += size
 
-    top = [lang for lang, _ in totals.most_common(MAX_LANGUAGES)]
-    return f"> **Languages:** {' • '.join(top)}"
+    top = [f"`{lang}`" for lang, _ in totals.most_common(MAX_LANGUAGES)]
+    return " ".join(top)
 
 
 def replace_section(content: str, marker: str, replacement: str) -> str:
