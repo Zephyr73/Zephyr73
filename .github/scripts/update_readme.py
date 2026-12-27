@@ -1,0 +1,102 @@
+import json
+import os
+import re
+import urllib.request
+from collections import Counter
+
+USERNAME = "Zephyr73"
+MAX_PROJECTS = 4
+MAX_LANGUAGES = 5
+README_PATH = "README.md"
+
+TOKEN = os.environ.get("GITHUB_TOKEN", "")
+
+
+def api_get(url: str):
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "User-Agent": f"{USERNAME}-readme-updater",
+    }
+    if TOKEN:
+        headers["Authorization"] = f"Bearer {TOKEN}"
+    req = urllib.request.Request(url, headers=headers)
+    with urllib.request.urlopen(req) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def get_own_repos():
+    repos = []
+    page = 1
+    while True:
+        url = (
+            f"https://api.github.com/users/{USERNAME}/repos"
+            f"?type=owner&sort=pushed&direction=desc&per_page=100&page={page}"
+        )
+        batch = api_get(url)
+        if not batch:
+            break
+        repos.extend(batch)
+        if len(batch) < 100:
+            break
+        page += 1
+
+    # Exclude forks, archived repos, and the profile README repo itself
+    return [
+        r
+        for r in repos
+        if not r.get("fork")
+        and not r.get("archived")
+        and r["name"].lower() != USERNAME.lower()
+    ]
+
+
+def build_recent_projects(repos) -> str:
+    lines = []
+    for r in repos[:MAX_PROJECTS]:
+        name = r["name"]
+        url = r["html_url"]
+        desc = (r.get("description") or "").strip()
+        if desc:
+            lines.append(f"- **[{name}]({url})** - {desc}")
+        else:
+            lines.append(f"- **[{name}]({url})**")
+    return "\n".join(lines)
+
+
+def build_top_languages(repos) -> str:
+    totals = Counter()
+    for r in repos:
+        langs = api_get(r["languages_url"])
+        for lang, size in langs.items():
+            totals[lang] += size
+
+    top = [lang for lang, _ in totals.most_common(MAX_LANGUAGES)]
+    return f"> **Languages:** {' • '.join(top)}"
+
+
+def replace_section(content: str, marker: str, replacement: str) -> str:
+    pattern = re.compile(
+        rf"(<!-- {marker}:START -->).*?(<!-- {marker}:END -->)",
+        re.DOTALL,
+    )
+    return pattern.sub(rf"\1\n{replacement}\n\2", content)
+
+
+def main():
+    repos = get_own_repos()
+    projects_md = build_recent_projects(repos)
+    languages_md = build_top_languages(repos)
+
+    with open(README_PATH, "r", encoding="utf-8") as f:
+        readme = f.read()
+
+    updated = replace_section(readme, "RECENT_PROJECTS", projects_md)
+    updated = replace_section(updated, "TOP_LANGUAGES", languages_md)
+
+    if updated != readme:
+        with open(README_PATH, "w", encoding="utf-8") as f:
+            f.write(updated)
+
+
+if __name__ == "__main__":
+    main()
