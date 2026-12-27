@@ -7,6 +7,8 @@ from collections import Counter
 USERNAME = "Zephyr73"
 MAX_PROJECTS = 4
 MAX_LANGUAGES = 5
+EXCLUDE_REPOS = {USERNAME.lower()}
+EXCLUDE_LANGUAGES = set()  # e.g. {"HTML", "CSS", "Makefile"}
 README_PATH = "README.md"
 
 TOKEN = os.environ.get("GITHUB_TOKEN", "")
@@ -40,14 +42,19 @@ def get_own_repos():
             break
         page += 1
 
-    # Exclude forks, archived repos, and the profile README repo itself
-    return [
+    filtered = [
         r
         for r in repos
         if not r.get("fork")
         and not r.get("archived")
-        and r["name"].lower() != USERNAME.lower()
+        and r["name"].lower() not in EXCLUDE_REPOS
     ]
+    filtered.sort(key=lambda r: r.get("pushed_at") or "", reverse=True)
+    return filtered
+
+
+def sanitize_cell(text: str) -> str:
+    return " ".join(text.split()).replace("|", "\\|")
 
 
 def build_recent_projects(repos) -> str:
@@ -59,7 +66,7 @@ def build_recent_projects(repos) -> str:
         name = r["name"]
         url = r["html_url"]
         lang = f"`{r['language']}`" if r.get("language") else "-"
-        desc = (r.get("description") or "-").strip().replace("|", "\\|")
+        desc = sanitize_cell(r.get("description") or "-")
         rows.append(f"| [{name}]({url}) | {lang} | {desc} |")
     return "\n".join(rows)
 
@@ -69,7 +76,8 @@ def build_top_languages(repos) -> str:
     for r in repos:
         langs = api_get(r["languages_url"])
         for lang, size in langs.items():
-            totals[lang] += size
+            if lang not in EXCLUDE_LANGUAGES:
+                totals[lang] += size
 
     top = [f"`{lang}`" for lang, _ in totals.most_common(MAX_LANGUAGES)]
     return " ".join(top)
